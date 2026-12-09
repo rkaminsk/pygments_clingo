@@ -25,7 +25,10 @@ highlighted correctly.
 
 # Example
 
-<img src="example.svg" width="500" alt="Towers of Hanoi Example">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/rkaminsk/pygments_clingo/master/example-dark.svg">
+  <img src="https://raw.githubusercontent.com/rkaminsk/pygments_clingo/master/example-light.svg" width="528" alt="Towers of Hanoi example">
+</picture>
 
 ## Installing
 
