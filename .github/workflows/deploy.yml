@@ -1,0 +1,41 @@
+name: deploy to pypi
+
+on:
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+"
+
+jobs:
+  deploy:
+    name: deploy
+    permissions:
+      id-token: write
+    environment: pypi
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: run tests
+        run: |
+          python3 -m pip install -e ".[test]"
+          python3 -m pytest
+
+      - name: build package
+        run: |
+          python3 -m pip install build
+          python3 -m build --sdist --wheel --outdir dist/
+
+      - name: upload package
+        uses: actions/upload-artifact@v7
+        with:
+          name: package
+          path: dist/
+
+      - name: publish package
+        uses: pypa/gh-action-pypi-publish@release/v1

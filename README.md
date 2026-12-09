@@ -27,18 +27,42 @@ highlighted correctly.
 
 <img src="example.svg" width="500" alt="Towers of Hanoi Example">
 
-## Installing 
+## Installing
 
-The package can either be installed using setuptools:
+The package is available on PyPI:
 
-    python setup.py install --user
+    python -m pip install pygments-clingo
 
-or there is also a pip package available:
+It can also be installed from a checkout of the repository:
 
-    python -m pip install pygments_clingo
+    python -m pip install .
 
 ## Testing
 
 The tests can be run with pytest:
 
-    python -m pytest tests
+    python -m pip install -e ".[test]"
+    python -m pytest
+
+## Releasing
+
+Releases are published to PyPI by the [deploy](.github/workflows/deploy.yml)
+workflow whenever a tag of the form `vX.Y.Z` is pushed. The version is taken
+from the tag via setuptools-scm.
+
+Before the first release, set up a trusted publisher for the
+`pygments-clingo` project on PyPI (Manage project, Publishing, Add a new
+publisher, GitHub) with
+
+- owner `rkaminsk`,
+- repository `pygments_clingo`,
+- workflow name `deploy.yml`, and
+- environment name `pypi`.
+
+On GitHub, create an environment named `pypi` in the repository settings.
+
+To release, tag the commit and push the tag. Since version 0.1.8 is already on
+PyPI, the first release with the new build setup is `v0.2.0`:
+
+    git tag v0.2.0
+    git push origin v0.2.0
