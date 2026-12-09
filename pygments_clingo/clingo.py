@@ -170,15 +170,21 @@ class ClingoLexer(RegexLexer):
              ('#pop', 'doc-params')),
         ],
         'doc-params': [
-            (r'[ \t]+', Comment.Multiline),
+            (r'\s+', Comment.Multiline),
             (r'\(', Punctuation, ('#pop', 'doc-vars')),
-            default(('#pop', 'doc-body')),
+            default(('#pop', 'doc-start')),
         ],
         'doc-vars': [
             (r'\s+', Comment.Multiline),
             (VARIABLE, Name.Variable),
             (r',', Punctuation),
-            (r'\)', Punctuation, ('#pop', 'doc-body')),
+            (r'\)', Punctuation, ('#pop', 'doc-start')),
+            default(('#pop', 'doc-body')),
+        ],
+        # the text directly after the predicate counts as a line start
+        'doc-start': [
+            (r'\s+', Comment.Multiline),
+            (r'Args:', Generic.Heading, ('#pop', 'doc-args')),
             default(('#pop', 'doc-body')),
         ],
         'doc-body': [

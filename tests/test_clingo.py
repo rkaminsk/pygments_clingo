@@ -239,3 +239,79 @@ def test_llabel():
     text = '#script (python)\nx = 1 #%\\llabel{a}#\n#end.'
     values = [v for _, v in ClingoLexer().get_tokens(text)]
     assert '##%\\llabel{a}#' in values
+
+
+def _doc_tokens(text):
+    return [(t, v) for t, v in lex(text)
+            if t in (Name.Function, Name.Variable, Generic.Heading,
+                     Punctuation)]
+
+
+def test_doc_comment_fallback():
+    # adapted from tree-sitter-clingo's corpus
+    text = '''\
+%*!!!!!!!!!!*%
+%*! TODO: not a doc comment because of the variable *%
+%*! p(X) See Args: below.
+- a list item
+%* nested *% comment
+Args:
+- X: an argument
+  - with a nested list
+- Y
+*%
+a.'''
+    assert _doc_tokens(text) == [
+        (Name.Function, 'p'), (Punctuation, '('), (Name.Variable, 'X'),
+        (Punctuation, ')'), (Generic.Heading, 'Args:'), (Punctuation, '-'),
+        (Name.Variable, 'X'), (Punctuation, ':'), (Punctuation, '.')]
+
+
+def test_doc_comment_nested():
+    text = '''\
+%*! p(X)
+%* nested *% description
+Args:
+%* - X: hidden *%
+- X:
+  %* nested *% x
+*%
+a.'''
+    assert _doc_tokens(text) == [
+        (Name.Function, 'p'), (Punctuation, '('), (Name.Variable, 'X'),
+        (Punctuation, ')'), (Generic.Heading, 'Args:'), (Punctuation, '-'),
+        (Name.Variable, 'X'), (Punctuation, ':'), (Punctuation, '.')]
+    # nested comments inside the description do not end the doc comment
+    assert lex(text)[-2:] == [(Name, 'a'), (Punctuation, '.')]
+
+
+def test_doc_comment_args_after_predicate():
+    assert _doc_tokens('%*! p(X) Args:\n- X: x *%') == [
+        (Name.Function, 'p'), (Punctuation, '('), (Name.Variable, 'X'),
+        (Punctuation, ')'), (Generic.Heading, 'Args:'), (Punctuation, '-'),
+        (Name.Variable, 'X'), (Punctuation, ':')]
+    assert _doc_tokens('%*! done\n\nArgs:\n*%') == [
+        (Name.Function, 'done'), (Generic.Heading, 'Args:')]
+
+
+def test_doc_comment_spec_example():
+    text = '''\
+%*! reach(X, Y)
+Node `Y` is reachable from node `X`.
+
+The relation is the transitive closure of `edge/2`.
+
+Args:
+- X: the start node
+- Y: the reachable node,
+     which might be `X` itself if there is a cycle
+*%
+reach(X, Y) :- edge(X, Y).'''
+    doc = _doc_tokens(text.split('*%')[0] + '*%')
+    assert doc == [
+        (Name.Function, 'reach'), (Punctuation, '('), (Name.Variable, 'X'),
+        (Punctuation, ','), (Name.Variable, 'Y'), (Punctuation, ')'),
+        (Generic.Heading, 'Args:'),
+        (Punctuation, '-'), (Name.Variable, 'X'), (Punctuation, ':'),
+        (Punctuation, '-'), (Name.Variable, 'Y'), (Punctuation, ':')]
+    assert all(t not in Error for t, _ in lex(text))
