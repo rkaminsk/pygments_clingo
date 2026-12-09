@@ -4,34 +4,41 @@
 
     Lexers for Logic Programs as supported by clingo.
 
-    The lexer should cover most of the ASPCore language and thus also be usable
-    with systems like dlv.
+    The lexer covers the input language of clingo 6 and should also cover most
+    of the ASPCore language and thus also be usable with systems like dlv.
 
-    :copyright: Copyright 2021-2022 by Roland Kaminski
+    :copyright: Copyright 2021-2026 by Roland Kaminski
     :license: MIT, see LICENSE for details.
 """
 
 import re
 
-from pygments.lexer import RegexLexer, bygroups, using
+from pygments.lexer import RegexLexer, bygroups, default, include, using
 from pygments.lexers import PythonLexer, LuaLexer
 from pygments.token import Text, Comment, Operator, Keyword, Name, String, \
-    Number, Punctuation
+    Number, Punctuation, Generic
 
 __all__ = ['ClingoLexer']
 
+IDENTIFIER = r"[_']*[a-z][A-Za-z0-9_']*"
+VARIABLE = r"[_']*[A-Z][A-Za-z0-9_']*"
+# characters theory operators are made of
+THEORY_OP = r"/!<=>+\-*\\?&@|:;~^."
+ESCAPE = r'\\([ntr"\\]|u\{[0-9A-Fa-f]{1,6}\})'
+
 
 def _script_lexer(name, lexer):
-    return (rf'(?s)(\s*)(\()({name})(\))(\s*)(.*)(#end)(\s*)(\.)',
-            bygroups(Text, # space
-                     Punctuation, # (
-                     Text, # python
-                     Punctuation, # )
-                     Text, # space
-                     using(lexer),
-                     Keyword, # end
-                     Text, # space
-                     Punctuation), # .)
+    return (rf'(?s)(\s*)(\()(\s*)({name})(\s*)(\))(.*?)(#end)(\s*)(\.)',
+            bygroups(Text,  # space
+                     Punctuation,  # (
+                     Text,  # space
+                     Keyword,  # language
+                     Text,  # space
+                     Punctuation,  # )
+                     using(lexer) if lexer is not None else String,  # code
+                     Keyword,  # end
+                     Text,  # space
+                     Punctuation),  # .
             '#pop')
 
 
@@ -48,43 +55,148 @@ class ClingoLexer(RegexLexer):
 
     tokens = {
         'root': [
+            include('comments'),
+            # statement modifiers following the final dot
+            (r'(\[)(\s*)(default|override|true|false|free|release)(\s*)(\])',
+             bygroups(Punctuation, Text, Keyword, Text, Punctuation)),
+            (r'#script\b', Keyword, 'script'),
+            (r'#include\b', Keyword, 'include'),
+            (r'#theory\b', Keyword, 'theory'),
+            (r'#sum\+', Keyword),
+            (r'#(count|sum|min|max|sort|show|const|edge|minimize|minimise|'
+             r'maximize|maximise|defined|heuristic|project|program|parts|'
+             r'external|end)\b', Keyword),
+            (r'#(inf|infimum|sup|supremum|true|false)\b', Keyword.Constant),
+            (r'#[A-Za-z0-9_]+', Keyword),
+            (r'not\b', Keyword),
+            # theory atoms
+            (r"(?<![\w')\]])&" + IDENTIFIER, Keyword),
+            (r':-|:~', Punctuation),
+            (r'[\[\](){}]', Punctuation),
+            include('term'),
+            (r'\.|,|;|:', Punctuation),
+            (r'\s+', Text),
+        ],
+        'comments': [
+            (r'%\*!(?=\s*' + IDENTIFIER + ')', Comment.Multiline, 'doc-head'),
             (r'%\*', Comment.Multiline, 'nested-comment'),
             (r'%.*', Comment.Single),
-            (r'0x[0-9a-fA-F]+', Number.Hex),
-            (r'\d+', Number.Integer),
-            (r'"(\\n|\\"|\\\\|[^\\"])*"', String.Double),
-            (r':-', Punctuation),
-            (r'[\[\](){}]', Punctuation),
-            (r'((?<!:):-|(?<!:):~|\.(?!\.)|,(?!;)|;(?!;)|:(?!:))', Punctuation),
-            (r'\&[_]*[a-z][a-zA-Z_]*', Keyword),
-            (r'[/<=>+\-*\\?&@|:;~k.!]+', Operator),
-            (r'(#count|#sum|#min|#max|#show|#const|#edge|#minimize|#maximize|'
-             r'#defined|#heuristic|#project|#program|'
-             r'#external|#theory|#end|not)\b', Keyword),
-            (r'#script', Keyword, 'script'),
-            (r'#include\b', Keyword, 'include'),
-            (r'(#inf|#sup|#true|#false)\b', Keyword.Constant),
-            (r"[_']*[A-Z][0-9a-zA-Z'_]*", Name.Variable),
+            (r'#!.*', Comment.Single),
+        ],
+        'term': [
+            (r"0x[0-9A-Fa-f]+", Number.Hex),
+            (r"0o[0-7]+", Number.Oct),
+            (r"0b[01]+", Number.Bin),
+            (r"[1-9][0-9]{0,2}('[0-9]{3})+", Number.Integer),
+            (r"\d+", Number.Integer),
+            (r'f"', String.Double, 'fstring'),
+            (r'"', String.Double, 'string'),
+            (r'#(inf|infimum|sup|supremum)\b', Keyword.Constant),
+            (VARIABLE, Name.Variable),
             (r'_', Name.Variable),
-            (r"[_']*[a-z][0-9a-zA-Z'_]*", Text),
-            (r'\s', Text),
+            (IDENTIFIER, Name),
+            (r'\.\.', Operator),
+            (r'\*\*|<=|>=|!=|==|<>|[-+*/\\^?~&@|<>=!]', Operator),
+        ],
+        'string': [
+            (ESCAPE, String.Escape),
+            (r'[^"\\]+', String.Double),
+            (r'\\', String.Double),
+            (r'"', String.Double, '#pop'),
+        ],
+        'fstring': [
+            (ESCAPE + r'|\{\{|\}\}', String.Escape),
+            (r'[^{}"\\]+', String.Double),
+            (r'\{', String.Interpol, 'fstring-field'),
+            (r'[\\}]', String.Double),
+            (r'"', String.Double, '#pop'),
+        ],
+        'fstring-field': [
+            (r'\}', String.Interpol, '#pop'),
+            (r'(![rs]?)?(:[^}"\n]*)?(?=\})',
+             bygroups(String.Interpol, String.Interpol)),
+            (r'\.[a-z][A-Za-z0-9_]*', Name.Attribute),
+            (r'\[(0|[1-9][0-9]*)\]', String.Interpol),
+            (r'[()]', Punctuation),
+            (r',|;', Punctuation),
+            include('term'),
+            (r'\s+', Text),
+            default('#pop'),
         ],
         'include': [
-            (r'<(\\>|\\"|\\\\|[^\\>])*>', String.Double, "#pop"),
-            (r'"(\\n|\\"|\\\\|[^\\"])*"', String.Double, "#pop"),
-            (r'\s', Text),
-            ('', Text, '#pop'), # fallback to normal parsing
+            (r'<[^>\n]*>', String.Double, '#pop'),
+            (r'"', String.Double, ('#pop', 'string')),
+            (r'\s+', Text),
+            default('#pop'),  # fallback to normal parsing
         ],
         'script': [
             _script_lexer('python', PythonLexer),
             _script_lexer('lua', LuaLexer),
-            ('', Text, '#pop'), # fallback to normal parsing
+            _script_lexer(IDENTIFIER, None),
+            default('#pop'),  # fallback to normal parsing
+        ],
+        'theory': [
+            include('comments'),
+            (r'\s+', Text),
+            (IDENTIFIER, Keyword),
+            (r'\{', Punctuation, ('#pop', 'theory-body')),
+            default('#pop'),
+        ],
+        'theory-body': [
+            include('comments'),
+            (r'\s+', Text),
+            (r'\{', Punctuation, '#push'),
+            (r'\}', Punctuation, '#pop'),
+            (r'(&)(' + IDENTIFIER + r')(\s*)(/)(\s*)(\d+)',
+             bygroups(Keyword, Keyword, Text, Punctuation, Text,
+                      Number.Integer)),
+            (r'(unary|binary|left|right|head|body|any|directive)\b', Keyword),
+            (IDENTIFIER, Name.Class),
+            (r'\d+', Number.Integer),
+            (rf':(?![{THEORY_OP}])', Punctuation),
+            (r'[,;]', Punctuation),
+            (rf'[{THEORY_OP}]+', Operator),
         ],
         'nested-comment': [
             (r'\*%', Comment.Multiline, '#pop'),
             (r'%\*', Comment.Multiline, '#push'),
             (r'[^*%]+', Comment.Multiline),
             (r'[*%]', Comment.Multiline),
+        ],
+        # doc comments: %*! pred(X, Y) description Args: - X: ... *%
+        'doc-head': [
+            (r'(\s*)(' + IDENTIFIER + ')',
+             bygroups(Comment.Multiline, Name.Function),
+             ('#pop', 'doc-params')),
+        ],
+        'doc-params': [
+            (r'[ \t]+', Comment.Multiline),
+            (r'\(', Punctuation, ('#pop', 'doc-vars')),
+            default(('#pop', 'doc-body')),
+        ],
+        'doc-vars': [
+            (r'\s+', Comment.Multiline),
+            (VARIABLE, Name.Variable),
+            (r',', Punctuation),
+            (r'\)', Punctuation, ('#pop', 'doc-body')),
+            default(('#pop', 'doc-body')),
+        ],
+        'doc-body': [
+            (r'^([ \t]*)(Args:)', bygroups(Comment.Multiline, Generic.Heading),
+             ('#pop', 'doc-args')),
+            include('doc-text'),
+        ],
+        'doc-args': [
+            (r'^([ \t]*)(-)([ \t]*)(' + VARIABLE + r')([ \t]*)(:)',
+             bygroups(Comment.Multiline, Punctuation, Comment.Multiline,
+                      Name.Variable, Comment.Multiline, Punctuation)),
+            include('doc-text'),
+        ],
+        'doc-text': [
+            (r'\*%', Comment.Multiline, '#pop'),
+            (r'%\*', Comment.Multiline, 'nested-comment'),
+            (r'[^*%\n]+', Comment.Multiline),
+            (r'[*%\n]', Comment.Multiline),
         ],
     }
 
@@ -94,7 +206,7 @@ class ClingoLexer(RegexLexer):
         scripts for usage with the minted package.
 
         In practice, it is very unlikely that there are comments starting with
-        '#%\llabel{', so this code should not interfere with other use cases.
+        '#%\\llabel{', so this code should not interfere with other use cases.
         '''
         for index, token, value in RegexLexer.get_tokens_unprocessed(self, text, stack):
             # Minted runs pygments two times. So we do the following:
